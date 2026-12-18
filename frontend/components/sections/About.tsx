@@ -67,17 +67,6 @@ const founders = [
     instagram: '#',
   },
 
-  {
-    name: 'Gowthu Sri Sasank',
-    role: 'Co-Founder',
-    image: '/images/team/sasi.jpg',
-
-    description:
-      'A UI/UX Designer, Game Developer, and Computer Science graduate specializing in Game Development and UX Design. As the Co-Founder of YourStop Studio, he combines creativity with technology to craft intuitive digital experiences, interactive products, and impactful design solutions. He is passionate about solving real-world problems through user-centered design and innovative thinking.',
-
-    linkedin: '#',
-    instagram: '#',
-  },
 ];
 
 /* =========================================================
@@ -388,7 +377,7 @@ export default function About() {
               FOUNDER CARDS
           ================================================== */}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-5xl mx-auto">
+          <div className="grid grid-cols-1 gap-6 max-w-lg mx-auto">
 
             {founders.map((founder, index) => (
 
