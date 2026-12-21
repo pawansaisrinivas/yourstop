@@ -174,7 +174,9 @@ leadsRouter.post('/ai/search',adminOnly,route(async(req,res)=>{
  if(!catalog.ok)return fail(res,502,'Gemini model discovery failed (HTTP '+catalog.status+'). Check API key permissions.');
  const models=((await catalog.json()) as any).models||[];
  const available=models.filter((m:any)=>m.supportedGenerationMethods?.includes('generateContent')).map((m:any)=>String(m.name).replace(/^models\//,''));
- const preferred=['gemini-3-flash-preview','gemini-3.1-flash-lite','gemini-2.5-flash'];
+ const preferred=['gemini-3.5-flash-lite','gemini-3.1-flash-lite','gemini-2.5-flash-lite','gemini-3.8-flash','gemini-3.6-flash'];
+ const displayPreference=['Gemini 3.5 Flash Lite','Gemini 3.1 Flash Lite','Gemini 2.5 Flash Lite','Gemini 3.8 Flash','Gemini 3.6 Flash'];
+ for(const name of [...displayPreference].reverse()){const match=models.find((m:any)=>m.displayName===name&&m.supportedGenerationMethods?.includes('generateContent'));if(match)preferred.unshift(String(match.name).replace(/^models\//,''));}
  const model=process.env.GEMINI_LEAD_MODEL||preferred.find(m=>available.includes(m))||available.find((m:string)=>/^gemini-\d.*flash/.test(m)&&!/image|audio|tts|live|embedding|robotics/.test(m));
  if(!model)return fail(res,503,'No compatible Gemini Flash text model is available for this key.');
  console.info('[Gemini model]',model);
