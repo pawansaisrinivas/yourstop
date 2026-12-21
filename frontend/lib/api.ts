@@ -31,80 +31,6 @@ const isBackendAvailable = async (): Promise<boolean> => {
 };
 
 // ---------------------------------------------------------------------------
-// Mock data — returned as a fallback when the backend is unreachable
-// ---------------------------------------------------------------------------
-const MOCK_BOOKINGS: BookingRecord[] = [
-  {
-    id: '1',
-    booking_id: 'YSS-2026-A8F2K',
-    customer_name: 'David Vance',
-    business_name: 'Apex Digital Labs',
-    email: 'david@apexdigital.com',
-    phone: '+1 555-019-2834',
-    whatsapp: '+1 555-019-2834',
-    instagram_handle: '@apexdigital',
-    website: 'https://apexdigital.com',
-    selected_service: 'Website Development',
-    budget: '$3,000 – $5,000',
-    deadline: '2 Weeks',
-    project_description:
-      'We need a flagship single-page website with Framer Motion, glassmorphic UI cards, and responsive layout for our AI startup.',
-    preferred_communication: 'WhatsApp',
-    reference_file_name: 'brief_specification.pdf',
-    status: 'New',
-    internal_notes: 'Urgent project launch. Client wants immediate call.',
-    created_at: new Date().toISOString(),
-    updated_at: new Date().toISOString(),
-  },
-  {
-    id: '2',
-    booking_id: 'YSS-2026-C4B9M',
-    customer_name: 'Elena Rostova',
-    business_name: 'Vogue Motion Studio',
-    email: 'elena@voguemotion.co',
-    phone: '+44 7700 900077',
-    whatsapp: '+44 7700 900077',
-    instagram_handle: '@vogue_motion',
-    website: '',
-    selected_service: 'Reel Making',
-    budget: '$1,000 – $3,000',
-    deadline: '1 Week',
-    project_description:
-      'Series of 10 fashion reels with colour grading and dynamic video editing.',
-    preferred_communication: 'Email',
-    status: 'In Progress',
-    internal_notes: 'First draft delivered. Waiting for feedback on Reel #3.',
-    created_at: new Date(Date.now() - 86400000).toISOString(),
-    updated_at: new Date(Date.now() - 86400000).toISOString(),
-  },
-  {
-    id: '3',
-    booking_id: 'YSS-2026-R7TQZ',
-    customer_name: 'Arjun Mehta',
-    business_name: 'GrowthPulse Agency',
-    email: 'arjun@growthpulse.in',
-    phone: '+91 98110 45678',
-    whatsapp: '+91 98110 45678',
-    instagram_handle: '@growthpulse',
-    website: 'https://growthpulse.in',
-    selected_service: 'UI/UX Designing',
-    budget: '₹50,000 – ₹1,00,000',
-    deadline: '3 Weeks',
-    project_description:
-      'Full redesign of our SaaS dashboard with modern dark-mode aesthetics and streamlined user flows.',
-    preferred_communication: 'Email',
-    status: 'Quotation Sent',
-    internal_notes: 'Sent proposal on 01 Aug. Follow up by 04 Aug.',
-    created_at: new Date(Date.now() - 86400000 * 2).toISOString(),
-    updated_at: new Date(Date.now() - 86400000 * 1).toISOString(),
-  },
-];
-
-// In-memory mock store so mutations (status updates, deletes) persist for the
-// duration of the page session even in offline/demo mode.
-let mockStore: BookingRecord[] = [...MOCK_BOOKINGS];
-
-// ---------------------------------------------------------------------------
 // Public API helpers
 // ---------------------------------------------------------------------------
 
@@ -159,67 +85,30 @@ export const submitContactForm = async (contactData: any) => {
   return { success: true, message: 'Message sent successfully!' };
 };
 
+async function adminRequest(path: string, options: RequestInit = {}) {
+  const { supabase } = await import('./supabase');
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Sign in required.');
+  const response = await fetch(`${API_BASE_URL.replace(/\/+$/, '')}${path}`, {
+    ...options,
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${session.access_token}` },
+    cache: 'no-store',
+  });
+  const data = await response.json();
+  if (!response.ok || !data.success) throw new Error(data.error || 'Booking operation failed.');
+  return data;
+}
+
 export const fetchAdminBookings = async (): Promise<BookingRecord[]> => {
-  const online = await isBackendAvailable();
-  if (online) {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/bookings`);
-      const data = await response.json();
-      if (data.success && Array.isArray(data.data)) return data.data;
-      return [];
-    } catch {
-      // Fall through to mock data
-    }
-  }
-  // Return a fresh copy of the in-memory mock store
-  return [...mockStore];
+  const result = await adminRequest('/api/bookings');
+  if (!Array.isArray(result.data)) throw new Error('Invalid booking response.');
+  return result.data;
 };
 
-export const updateBookingStatusOnServer = async (
-  booking_id: string,
-  status: string,
-  notes?: string
-) => {
-  const online = await isBackendAvailable();
-  if (online) {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/bookings/${booking_id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status, notes }),
-      });
-      return await response.json();
-    } catch {
-      // Fall through
-    }
-  }
+export const updateBookingStatusOnServer = (booking_id: string, status: string, notes?: string) =>
+  adminRequest(`/api/bookings/${encodeURIComponent(booking_id)}`, {
+    method: 'PATCH', body: JSON.stringify({ status, notes }),
+  });
 
-  // Offline: mutate the mock store so the UI stays consistent
-  const record = mockStore.find((b) => b.booking_id === booking_id);
-  if (record) {
-    record.status = status as any;
-    if (notes !== undefined) record.internal_notes = notes;
-    record.updated_at = new Date().toISOString();
-  }
-  return { success: true };
-};
-
-export const deleteBookingOnServer = async (
-  booking_id: string
-): Promise<{ success: boolean; error?: string }> => {
-  const online = await isBackendAvailable();
-  if (online) {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/bookings/${booking_id}`, {
-        method: 'DELETE',
-      });
-      return await response.json();
-    } catch {
-      // Fall through
-    }
-  }
-
-  // Offline: remove from the mock store so the row disappears in the UI
-  mockStore = mockStore.filter((b) => b.booking_id !== booking_id);
-  return { success: true };
-};
+export const deleteBookingOnServer = (booking_id: string): Promise<{ success: boolean; error?: string }> =>
+  adminRequest(`/api/bookings/${encodeURIComponent(booking_id)}`, { method: 'DELETE' });
