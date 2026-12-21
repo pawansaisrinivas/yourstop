@@ -146,3 +146,14 @@ leadsRouter.post('/:id/responses',route(async(req,res)=>{
   }
   ok(res,data,201);
 }));
+
+// Recoverable deletion; authorization and assignment checked in the update itself.
+leadsRouter.delete('/:id',route(async(req,res)=>{
+  const id=uuid.parse(req.params.id),staff=req.staff!;
+  let q=db().from('crm_leads').update({archived:true,updated_by:staff.id}).eq('id',id).eq('archived',false);
+  if(staff.role==='employee') q=q.eq('assigned_to',staff.id).neq('status','Approved');
+  const {data,error}=await q.select().maybeSingle();
+  if(error) return dbError(res,error);
+  if(!data) return fail(res,404,'Lead unavailable or deletion not permitted.');
+  ok(res,data);
+}));
