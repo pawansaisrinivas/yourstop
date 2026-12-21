@@ -1,0 +1,1 @@
+create or replace function public.crm_claim_ai_search() returns boolean language plpgsql security invoker set search_path='' as $$ begin insert into public.crm_ai_search_lock values(1,now()) on conflict(id) do update set attempted_at=excluded.attempted_at where crm_ai_search_lock.attempted_at <= now()-interval '10 seconds'; return found; end; $$;
