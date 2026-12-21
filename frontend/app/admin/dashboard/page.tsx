@@ -4,6 +4,7 @@ import { supabase } from '@/lib/supabase';
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import Image from 'next/image';
+import Link from 'next/link';
 import {
   Search,
   Filter,
@@ -64,6 +65,8 @@ const allStatuses = [
 export default function AdminDashboardPage() {
   const [bookings, setBookings] = useState<AdminBookingRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [bookingError, setBookingError] = useState('');
+  const [authorized, setAuthorized] = useState(false);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('All');
@@ -93,16 +96,20 @@ export default function AdminDashboardPage() {
   const loadData = async () => {
     try {
       setLoading(true);
+      setBookingError('');
 
       const data = await fetchAdminBookings();
 
       setBookings(data);
+      setAuthorized(true);
     } catch (error) {
       console.error(
         '[Admin Dashboard] Failed to load bookings:',
         error
       );
 
+      setBookings([]);
+      setBookingError(error instanceof Error ? error.message : 'Unable to load bookings.');
       // Do NOT automatically sign the user out here.
       // Network/API errors do not necessarily mean
       // the Supabase session is invalid.
@@ -264,6 +271,7 @@ export default function AdminDashboardPage() {
           : null
       );
     } catch (error) {
+      setBookingError(error instanceof Error ? error.message : 'Unable to update booking.');
       console.error(
         '[Admin Dashboard] Failed to update booking:',
         error
@@ -306,6 +314,7 @@ export default function AdminDashboardPage() {
         setConfirmDeleteBooking(null);
       }
     } catch (error) {
+      setBookingError(error instanceof Error ? error.message : 'Unable to delete booking.');
       console.error(
         '[Admin Dashboard] Failed to delete booking:',
         error
@@ -431,6 +440,16 @@ export default function AdminDashboardPage() {
     (b) => b.status === 'Completed'
   ).length;
 
+  if (!authorized) return (
+    <div className="min-h-screen bg-studio-black flex items-center justify-center p-6 text-white">
+      <div className="max-w-md bg-studio-charcoal border border-studio-border rounded-2xl p-6 space-y-4">
+        <h1 className="font-display text-xl font-bold">Admin Dashboard</h1>
+        <p className="text-sm text-studio-muted">{loading ? 'Verifying administrator access…' : bookingError || 'Administrator access required.'}</p>
+        {!loading && <div className="flex flex-wrap gap-3"><button onClick={loadData} className="text-studio-orange text-sm">Try again</button><Link href="/admin/leads" className="text-sm">Leads workspace</Link><button onClick={handleLogout} className="text-sm">Sign out</button></div>}
+      </div>
+    </div>
+  );
+
   return (
     <div className="min-h-screen bg-studio-black text-studio-white flex flex-col">
 
@@ -473,7 +492,8 @@ export default function AdminDashboardPage() {
 
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <Link href="/admin/leads" className="px-3 py-2 rounded-xl bg-studio-orange text-white text-xs font-bold">Client Leads</Link>
 
           <button
             onClick={loadData}
@@ -516,6 +536,7 @@ export default function AdminDashboardPage() {
         </div>
 
       </header>
+      {bookingError && <div role="alert" className="mx-6 mt-4 p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 text-sm">{bookingError}</div>}
 
       {/* ================================================= */}
       {/* MAIN CONTENT */}
@@ -1317,3 +1338,4 @@ export default function AdminDashboardPage() {
     </div>
   );
 }
+

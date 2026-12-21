@@ -4,6 +4,7 @@ import { env, isSupabaseConfigured } from './config/env';
 import { bookingRouter } from './routes/booking.routes';
 import { contactRouter } from './routes/contact.routes';
 import { adminRouter } from './routes/admin.routes';
+import { leadsRouter } from './routes/leads.routes';
 
 const app = express();
 
@@ -84,6 +85,7 @@ app.get('/api/health', (req, res) => {
 app.use('/api/bookings', bookingRouter);
 app.use('/api/contacts', contactRouter);
 app.use('/api/admin', adminRouter);
+app.use('/api/leads', leadsRouter);
 
 // ======================================================
 // 404 HANDLER
@@ -142,3 +144,4 @@ app.listen(port, '0.0.0.0', () => {
   console.log(`   https://yourstopstudio.netlify.app`);
   console.log(`=======================================================`);
 });
+

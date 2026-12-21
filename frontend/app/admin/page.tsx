@@ -28,6 +28,7 @@ const API_BASE_URL = (
 // ============================================================================
 
 export default function AdminLoginPage() {
+  const [role, setRole] = useState<'admin' | 'employee'>('admin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
@@ -69,7 +70,7 @@ export default function AdminLoginPage() {
         );
 
         setErrorMsg(
-          'Invalid administrator email or password.'
+          'Invalid email or password.'
         );
 
         return;
@@ -81,7 +82,7 @@ export default function AdminLoginPage() {
 
       console.log(
         '[Admin Login] Verifying administrator access with:',
-        `${API_BASE_URL}/api/admin/stats`
+        role === 'admin' ? `${API_BASE_URL}/api/admin/stats` : `${API_BASE_URL}/api/leads/me`
       );
 
       let response: Response;
@@ -96,7 +97,7 @@ export default function AdminLoginPage() {
 
         try {
           response = await fetch(
-            `${API_BASE_URL}/api/admin/stats`,
+            role === 'admin' ? `${API_BASE_URL}/api/admin/stats` : `${API_BASE_URL}/api/leads/me`,
             {
               method: 'GET',
 
@@ -177,7 +178,7 @@ export default function AdminLoginPage() {
 
         if (response.status === 403) {
           setErrorMsg(
-            'This account is not authorized as an administrator.'
+            'This account is not authorized for the selected role.'
           );
 
           return;
@@ -211,13 +212,22 @@ export default function AdminLoginPage() {
       // Supabase persists the authenticated session automatically.
       // No custom localStorage admin token is required.
 
-      router.replace('/admin/dashboard');
+      if (role === 'employee') {
+        const result = await response.json();
+        if (result?.data?.role !== 'employee') {
+          await supabase.auth.signOut();
+          setErrorMsg('Please choose the administrator sign-in option.');
+          return;
+        }
+      }
+      router.replace(role === 'admin' ? '/admin/dashboard' : '/admin/leads');
     } catch (err) {
       console.error(
         '[Admin Login] Unexpected error:',
         err
       );
 
+      await supabase.auth.signOut();
       setErrorMsg(
         'Unable to sign in. Please try again.'
       );
@@ -258,7 +268,7 @@ export default function AdminLoginPage() {
           </div>
 
           <h1 className="text-2xl font-display font-bold text-white">
-            Admin Portal Sign In
+            Staff Portal Sign In
           </h1>
 
           <p className="text-xs text-studio-muted mt-1 font-mono">
@@ -295,6 +305,16 @@ export default function AdminLoginPage() {
           className="space-y-4"
         >
 
+          <div className="grid grid-cols-2 gap-2 p-1 rounded-xl bg-studio-black border border-white/10" aria-label="Sign in as">
+            {(['admin', 'employee'] as const).map((option) => (
+              <button key={option} type="button" disabled={isSubmitting} aria-pressed={role === option}
+                onClick={() => { setRole(option); setErrorMsg(''); }}
+                className={`py-2.5 rounded-lg text-xs font-semibold transition-colors ${role === option ? 'bg-studio-orange text-white' : 'text-studio-muted hover:text-white'}`}>
+                {option === 'admin' ? 'Administrator' : 'Employee'}
+              </button>
+            ))}
+          </div>
+
           {/* EMAIL */}
 
           <div>
@@ -303,7 +323,7 @@ export default function AdminLoginPage() {
               htmlFor="admin-email"
               className="block text-xs font-semibold text-studio-white mb-1.5"
             >
-              Admin Email Address
+              Email Address
             </label>
 
             <div className="relative">
@@ -315,7 +335,7 @@ export default function AdminLoginPage() {
                 type="email"
                 required
                 autoComplete="email"
-                placeholder="admin@yourstopstudio.com"
+                placeholder="you@yourstopstudio.com"
                 value={email}
                 onChange={(e) =>
                   setEmail(e.target.value)
@@ -402,3 +422,4 @@ export default function AdminLoginPage() {
     </div>
   );
 }
+

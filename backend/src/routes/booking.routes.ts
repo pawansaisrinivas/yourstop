@@ -138,7 +138,7 @@ bookingRouter.post('/', upload.single('reference_file'), async (req: Request, re
   }
 });
 
-bookingRouter.get('/', async (req: Request, res: Response) => {
+bookingRouter.get('/', requireAdmin, async (req: Request, res: Response) => {
   try {
     const bookings = await getBookings();
     res.json({ success: true, count: bookings.length, data: bookings });
@@ -147,7 +147,7 @@ bookingRouter.get('/', async (req: Request, res: Response) => {
   }
 });
 
-bookingRouter.patch('/:booking_id', async (req: Request, res: Response): Promise<void> => {
+bookingRouter.patch('/:booking_id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { booking_id } = req.params;
     const { status, notes } = req.body;
@@ -169,7 +169,7 @@ bookingRouter.patch('/:booking_id', async (req: Request, res: Response): Promise
   }
 });
 
-bookingRouter.delete('/:booking_id', async (req: Request, res: Response): Promise<void> => {
+bookingRouter.delete('/:booking_id', requireAdmin, async (req: Request, res: Response): Promise<void> => {
   try {
     const { booking_id } = req.params;
     const deleted = await deleteBooking(booking_id);
@@ -184,3 +184,4 @@ bookingRouter.delete('/:booking_id', async (req: Request, res: Response): Promis
     res.status(500).json({ success: false, error: 'Failed to delete booking record' });
   }
 });
+
