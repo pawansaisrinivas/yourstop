@@ -4,9 +4,9 @@ import { useEffect, useState, FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import Image from 'next/image';
-import { Plus, Search, RefreshCw, LogOut, Users, Download, Upload, X, Clock, MessageSquare, ArrowLeft, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Plus, Search, RefreshCw, LogOut, Users, Download, Upload, X, Clock, MessageSquare, ArrowLeft, AlertCircle, CheckCircle2, Trash2, KeyRound, UserCheck, UserX, Wifi } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
-import { crm, Staff, Employee, Lead, LeadFields, Activity, LeadStatus, leadStatuses, blankLead, parseCSV, downloadCSV } from '@/lib/leads';
+import { crm, staffApi, Staff, Employee, EmployeeRequest, Lead, LeadFields, Activity, LeadStatus, leadStatuses, blankLead, parseCSV, downloadCSV } from '@/lib/leads';
 
 const panel='bg-studio-charcoal border border-studio-border rounded-2xl';
 const input='w-full bg-studio-black border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder-studio-muted focus:outline-none focus:border-studio-orange';
@@ -56,7 +56,10 @@ export default function LeadsPage(){
   const [historyLoading,setHistoryLoading]=useState(false);
   const [channel,setChannel]=useState('Phone');
   const [response,setResponse]=useState('');
-  const [employeeForm,setEmployeeForm]=useState({full_name:'',email:'',password:''});
+  const [employeeForm,setEmployeeForm]=useState({full_name:'',email:'',mobile_number:'',password:''});
+  const [employeeRequests,setEmployeeRequests]=useState<EmployeeRequest[]>([]);
+  const [employeeEdit,setEmployeeEdit]=useState<Record<string,{full_name:string;email:string;mobile_number:string}>>({});
+  const [passwordReset,setPasswordReset]=useState<Record<string,string>>({});
   const [importRows,setImportRows]=useState<LeadFields[]>([]);
   const [importName,setImportName]=useState('');
 
@@ -67,7 +70,15 @@ export default function LeadsPage(){
       const actor=current || await crm<Staff>('/me');setStaff(actor);
       const result=await crm<Lead[]>('');
       setLeads(result);
-      if(actor.role==='admin')setEmployees(await crm<Employee[]>('/employees'));
+      if(actor.role==='admin'){
+        const [employeeList,requestList]=await Promise.all([
+          staffApi<Employee[]>('/employees'),
+          staffApi<EmployeeRequest[]>('/employee-requests'),
+        ]);
+        setEmployees(employeeList);
+        setEmployeeRequests(requestList);
+        setEmployeeEdit(Object.fromEntries(employeeList.map(e=>[e.id,{full_name:e.full_name,email:e.email,mobile_number:e.mobile_number||''}])));
+      }
     }catch(e){setError(errorText(e));}finally{setLoading(false);}
   }
   useEffect(()=>{
@@ -81,7 +92,21 @@ export default function LeadsPage(){
   // Initialization only; refresh is explicit.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   },[router]);
-  async function logout(){await supabase.auth.signOut();router.replace('/admin');}
+  useEffect(()=>{
+    if(staff?.role!=='employee')return;
+    let stopped=false;
+    const ping=async()=>{try{if(!stopped)await staffApi('/presence',{method:'POST'});}catch{}};
+    void ping();
+    const timer=window.setInterval(()=>void ping(),60000);
+    return()=>{stopped=true;window.clearInterval(timer);};
+  },[staff?.id,staff?.role]);
+
+  async function logout(){
+    if(staff?.role==='employee'){
+      try{await staffApi('/presence/offline',{method:'POST'});}catch{}
+    }
+    await supabase.auth.signOut();router.replace('/admin');
+  }
   const name=(id:string|null)=>id ? employees.find(x=>x.id===id)?.full_name || (id===staff?.id?staff.name:'Assigned employee') : 'Unassigned';
   const visible=leads.filter(l=>l.archived===showArchived&&(status==='All'||l.status===status)&&(priority==='All'||l.priority===priority)&&
     (owner==='All'||(owner==='Unassigned'?!l.assigned_to:l.assigned_to===owner))&&(!dueOnly||due(l))&&
@@ -120,14 +145,67 @@ export default function LeadsPage(){
   }
   async function addEmployee(e:FormEvent){
     e.preventDefault();setBusy(true);setError('');
-    try{const employee=await crm<Employee>('/employees',{method:'POST',body:JSON.stringify(employeeForm)});
-      setEmployees(prev=>[...prev,employee]);setEmployeeForm({full_name:'',email:'',password:''});setNotice('Employee account created. Share login details securely.');
+    try{
+      const employee=await staffApi<Employee>('/employees',{method:'POST',body:JSON.stringify(employeeForm)});
+      setEmployees(prev=>[...prev,employee]);
+      setEmployeeEdit(prev=>({...prev,[employee.id]:{full_name:employee.full_name,email:employee.email,mobile_number:employee.mobile_number||''}}));
+      setEmployeeForm({full_name:'',email:'',mobile_number:'',password:''});
+      setNotice('Employee account created and activated.');
+    }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  }
+  async function approveRequest(request:EmployeeRequest){
+    setBusy(true);setError('');
+    try{
+      const employee=await staffApi<Employee>(`/employee-requests/${request.id}/approve`,{method:'POST'});
+      setEmployeeRequests(prev=>prev.filter(x=>x.id!==request.id));
+      setEmployees(prev=>[...prev,employee]);
+      setEmployeeEdit(prev=>({...prev,[employee.id]:{full_name:employee.full_name,email:employee.email,mobile_number:employee.mobile_number||''}}));
+      setNotice(`${employee.full_name} approved. Employee login is now enabled.`);
+    }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  }
+  async function rejectRequest(request:EmployeeRequest){
+    if(!window.confirm(`Reject registration for ${request.full_name}?`))return;
+    setBusy(true);setError('');
+    try{
+      await staffApi(`/employee-requests/${request.id}/reject`,{method:'POST'});
+      setEmployeeRequests(prev=>prev.filter(x=>x.id!==request.id));
+      setNotice('Employee registration rejected.');
+    }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  }
+  async function saveEmployee(employee:Employee){
+    const edit=employeeEdit[employee.id];if(!edit)return;
+    setBusy(true);setError('');
+    try{
+      const updated=await staffApi<Employee>(`/employees/${employee.id}`,{method:'PATCH',body:JSON.stringify(edit)});
+      setEmployees(prev=>prev.map(x=>x.id===updated.id?updated:x));
+      setNotice('Employee details updated.');
     }catch(e){setError(errorText(e));}finally{setBusy(false);}
   }
   async function toggleEmployee(employee:Employee){
     setBusy(true);setError('');
-    try{const updated=await crm<Employee>(`/employees/${employee.id}`,{method:'PATCH',body:JSON.stringify({active:!employee.active})});
-      setEmployees(prev=>prev.map(x=>x.id===updated.id?updated:x));setNotice(updated.active?'Employee enabled.':'Employee access disabled.');
+    try{
+      const updated=await staffApi<Employee>(`/employees/${employee.id}`,{method:'PATCH',body:JSON.stringify({active:!employee.active})});
+      setEmployees(prev=>prev.map(x=>x.id===updated.id?updated:x));
+      setNotice(updated.active?'Employee access enabled.':'Employee access suspended.');
+    }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  }
+  async function resetEmployeePassword(employee:Employee){
+    const password=passwordReset[employee.id]||'';
+    if(password.length<12){setError('New password must contain at least 12 characters.');return;}
+    setBusy(true);setError('');
+    try{
+      await staffApi(`/employees/${employee.id}/reset-password`,{method:'POST',body:JSON.stringify({password})});
+      setPasswordReset(prev=>({...prev,[employee.id]:''}));
+      setNotice(`Password reset for ${employee.full_name}.`);
+    }catch(e){setError(errorText(e));}finally{setBusy(false);}
+  }
+  async function deleteEmployee(employee:Employee){
+    if(!window.confirm(`Delete ${employee.full_name}? This permanently removes login access and unassigns their leads.`))return;
+    setBusy(true);setError('');
+    try{
+      await staffApi(`/employees/${employee.id}`,{method:'DELETE'});
+      setEmployees(prev=>prev.filter(x=>x.id!==employee.id));
+      setNotice(`${employee.full_name} deleted. Login access has been revoked.`);
     }catch(e){setError(errorText(e));}finally{setBusy(false);}
   }
   async function selectCSV(file?:File){
@@ -161,7 +239,7 @@ export default function LeadsPage(){
   if(!staff)return <div className="min-h-screen bg-studio-black flex items-center justify-center p-6 text-studio-white"><div className={panel+' max-w-md p-6 space-y-4'}><h1 className="font-display text-xl font-bold">Client Leads</h1><p className="text-sm text-studio-muted">{loading?'Verifying your access…':error||'Sign in to continue.'}</p><div className="flex gap-3"><Link className={button} href="/admin">Sign in</Link>{!loading&&<button className={primary} onClick={()=>void load()}>Retry</button>}</div></div></div>;
   return <div className="min-h-screen bg-studio-black text-studio-white">
     <header className="bg-studio-charcoal border-b border-studio-border px-4 sm:px-6 py-4 flex flex-wrap gap-3 items-center justify-between sticky top-0 z-30">
-      <div className="flex items-center gap-3"><div className="relative w-9 h-9 rounded-xl overflow-hidden bg-studio-black border border-studio-orange/40"><Image src="/logo.png" alt="YourStop Studio" fill sizes="36px" className="object-contain"/></div><div><h1 className="font-display font-bold text-white text-base">YourStop Studio <span className="text-studio-orange font-normal">{isAdmin?'Admin Dashboard':'Employee Portal'}</span></h1><p className="text-[10px] text-studio-muted font-mono">{staff.name} · Protected Management System</p></div></div>
+      <div className="flex items-center gap-3"><div className="relative w-9 h-9 rounded-xl overflow-hidden bg-studio-black border border-studio-orange/40"><Image src="/logo.png" alt="YourStop Studio" fill sizes="36px" className="object-contain"/></div><div><h1 className="font-display font-bold text-white text-base">YourStop Studio <span className="text-studio-orange font-normal">{isAdmin?'Admin Dashboard':'Employee Portal'}</span></h1><p className="text-[10px] text-studio-muted font-mono flex items-center gap-1.5">{staff.name}{!isAdmin&&<><span>·</span><Wifi className="w-3 h-3 text-emerald-400"/><span className="text-emerald-400">Online</span></>}<span>· Protected Management System</span></p></div></div>
       <div className="flex flex-wrap gap-2">{isAdmin&&<Link href="/admin/dashboard" className={button}><ArrowLeft className="w-4 h-4"/>Bookings</Link>}<button onClick={()=>void load(staff)} className={button} disabled={loading} aria-label="Refresh"><RefreshCw className={`w-4 h-4 ${loading?'animate-spin':''}`}/></button><button onClick={logout} className={button}><LogOut className="w-4 h-4"/>Logout</button></div>
     </header>
     <main className="max-w-[1500px] mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
@@ -180,9 +258,43 @@ export default function LeadsPage(){
           {!visible.length&&<div className="text-center p-12"><p className="font-semibold">{loading?'Loading leads…':error?'Leads unavailable':'No matching leads'}</p><p className="text-sm text-studio-muted mt-2">{loading?'':'Add a prospect, import a CSV, or adjust your filters.'}</p></div>}
           <div className="px-4 py-3 border-t border-white/10 text-xs text-studio-muted">{visible.length} of {leads.length} accessible leads</div>
         </section>
-      </>:<div className="grid lg:grid-cols-[1fr_2fr] gap-5 items-start">
-        <form className={panel+' p-5 space-y-4'} onSubmit={addEmployee}><h3 className="font-display text-lg font-bold">Create employee account</h3><label className="block text-xs text-studio-muted">Full name<input className={input+' mt-1'} required value={employeeForm.full_name} onChange={e=>setEmployeeForm(p=>({...p,full_name:e.target.value}))}/></label><label className="block text-xs text-studio-muted">Email<input className={input+' mt-1'} required type="email" value={employeeForm.email} onChange={e=>setEmployeeForm(p=>({...p,email:e.target.value}))}/></label><label className="block text-xs text-studio-muted">Password (at least 12 characters)<input className={input+' mt-1'} required type="password" autoComplete="new-password" minLength={12} maxLength={72} value={employeeForm.password} onChange={e=>setEmployeeForm(p=>({...p,password:e.target.value}))}/></label><button className={primary+' w-full'} disabled={busy} type="submit">Create employee</button></form>
-        <section className={panel+' p-5 space-y-3'}><h3 className="font-display text-lg font-bold">Employees</h3>{employees.map(e=><div key={e.id} className="border border-white/10 rounded-xl p-4 flex gap-3 flex-wrap justify-between items-center"><div><p className="font-semibold">{e.full_name} <span className={e.active?'text-emerald-400 text-xs':'text-studio-muted text-xs'}>{e.active?'Active':'Disabled'}</span></p><p className="text-xs text-studio-muted">{e.email}</p><p className="text-xs mt-2">Assigned: {activeLeads.filter(l=>l.assigned_to===e.id).length} · Approved: {activeLeads.filter(l=>l.assigned_to===e.id&&l.status==='Approved').length}</p></div><button className={button} disabled={busy} onClick={()=>void toggleEmployee(e)}>{e.active?'Disable':'Enable'}</button></div>)}{!employees.length&&<p className="text-sm text-studio-muted">No employee accounts created yet.</p>}</section>
+      </>:<div className="space-y-5">
+        {employeeRequests.length>0&&<section className={panel+' p-5 space-y-4'}>
+          <div className="flex items-center justify-between gap-3"><div><h3 className="font-display text-lg font-bold">Pending approvals</h3><p className="text-xs text-studio-muted mt-1">{employeeRequests.length} employee registration request{employeeRequests.length===1?'':'s'} waiting for your approval.</p></div><span className="rounded-full bg-studio-orange/15 text-studio-orange px-3 py-1 text-xs font-bold">{employeeRequests.length}</span></div>
+          <div className="grid md:grid-cols-2 gap-3">{employeeRequests.map(request=><div key={request.id} className="border border-white/10 rounded-xl p-4 space-y-3"><div><p className="font-semibold">{request.full_name}</p><p className="text-xs text-studio-muted">{request.email}</p><p className="text-xs text-studio-muted">{request.mobile_number||'No mobile number'}</p><p className="text-[11px] text-studio-muted mt-2">Requested {dateText(request.created_at)}</p></div><div className="flex gap-2"><button className={primary} disabled={busy} onClick={()=>void approveRequest(request)}><UserCheck className="w-4 h-4"/>Approve</button><button className={button} disabled={busy} onClick={()=>void rejectRequest(request)}><UserX className="w-4 h-4"/>Reject</button></div></div>)}</div>
+        </section>}
+
+        <div className="grid lg:grid-cols-[360px_1fr] gap-5 items-start">
+          <form className={panel+' p-5 space-y-4'} onSubmit={addEmployee}>
+            <div><h3 className="font-display text-lg font-bold">Create employee manually</h3><p className="text-xs text-studio-muted mt-1">Admin-created accounts are active immediately.</p></div>
+            <label className="block text-xs text-studio-muted">Full name<input className={input+' mt-1'} required value={employeeForm.full_name} onChange={e=>setEmployeeForm(p=>({...p,full_name:e.target.value}))}/></label>
+            <label className="block text-xs text-studio-muted">Email<input className={input+' mt-1'} required type="email" value={employeeForm.email} onChange={e=>setEmployeeForm(p=>({...p,email:e.target.value}))}/></label>
+            <label className="block text-xs text-studio-muted">Mobile number<input className={input+' mt-1'} required value={employeeForm.mobile_number} onChange={e=>setEmployeeForm(p=>({...p,mobile_number:e.target.value}))}/></label>
+            <label className="block text-xs text-studio-muted">Initial password<input className={input+' mt-1'} required type="password" autoComplete="new-password" minLength={12} maxLength={72} value={employeeForm.password} onChange={e=>setEmployeeForm(p=>({...p,password:e.target.value}))}/></label>
+            <button className={primary+' w-full'} disabled={busy} type="submit">Create employee</button>
+          </form>
+
+          <section className={panel+' p-5 space-y-4'}>
+            <div><h3 className="font-display text-lg font-bold">Employees</h3><p className="text-xs text-studio-muted mt-1">Edit employee details, suspend access, reset passwords or permanently delete accounts.</p></div>
+            {employees.map(employee=>{const edit=employeeEdit[employee.id]||{full_name:employee.full_name,email:employee.email,mobile_number:employee.mobile_number||''};return <div key={employee.id} className="border border-white/10 rounded-xl p-4 space-y-4">
+              <div className="flex flex-wrap justify-between gap-3 items-start">
+                <div><div className="flex items-center gap-2"><p className="font-semibold">{employee.full_name}</p><span className={`text-xs font-semibold ${employee.presence_status==='Online'?'text-emerald-400':employee.presence_status==='Idle'?'text-amber-400':'text-studio-muted'}`}>● {employee.presence_status}</span>{!employee.active&&<span className="text-xs text-red-400">Suspended</span>}</div><p className="text-xs text-studio-muted">{employee.email}</p><p className="text-xs mt-2">Assigned: {activeLeads.filter(l=>l.assigned_to===employee.id).length} · Approved: {activeLeads.filter(l=>l.assigned_to===employee.id&&l.status==='Approved').length}</p></div>
+                <div className="flex gap-2 flex-wrap"><button className={button} disabled={busy} onClick={()=>void toggleEmployee(employee)}>{employee.active?'Suspend':'Reactivate'}</button><button className={button+' text-red-400'} disabled={busy} onClick={()=>void deleteEmployee(employee)}><Trash2 className="w-4 h-4"/>Delete</button></div>
+              </div>
+              <div className="grid sm:grid-cols-3 gap-3">
+                <label className="text-xs text-studio-muted">Full name<input className={input+' mt-1'} value={edit.full_name} onChange={e=>setEmployeeEdit(p=>({...p,[employee.id]:{...edit,full_name:e.target.value}}))}/></label>
+                <label className="text-xs text-studio-muted">Email<input className={input+' mt-1'} type="email" value={edit.email} onChange={e=>setEmployeeEdit(p=>({...p,[employee.id]:{...edit,email:e.target.value}}))}/></label>
+                <label className="text-xs text-studio-muted">Mobile number<input className={input+' mt-1'} value={edit.mobile_number} onChange={e=>setEmployeeEdit(p=>({...p,[employee.id]:{...edit,mobile_number:e.target.value}}))}/></label>
+              </div>
+              <div className="flex flex-wrap gap-2 items-end">
+                <button className={primary} disabled={busy} onClick={()=>void saveEmployee(employee)}>Save details</button>
+                <label className="text-xs text-studio-muted flex-1 min-w-[220px]">Set a new password<div className="flex gap-2 mt-1"><input className={input} type="password" minLength={12} maxLength={72} placeholder="Minimum 12 characters" value={passwordReset[employee.id]||''} onChange={e=>setPasswordReset(p=>({...p,[employee.id]:e.target.value}))}/><button className={button} disabled={busy} type="button" onClick={()=>void resetEmployeePassword(employee)}><KeyRound className="w-4 h-4"/>Reset</button></div></label>
+              </div>
+              <p className="text-[11px] text-studio-muted">Passwords are securely held by Supabase Auth and cannot be viewed in plaintext. You can replace them using Reset.</p>
+            </div>})}
+            {!employees.length&&<p className="text-sm text-studio-muted">No approved employee accounts yet.</p>}
+          </section>
+        </div>
       </div>}
     </main>
     {open&&<div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-start justify-center p-3 sm:p-6 overflow-y-auto"><section role="dialog" aria-modal="true" aria-label={editing?'Lead details':'New lead'} className={panel+' w-full max-w-5xl my-auto shadow-2xl'}>
