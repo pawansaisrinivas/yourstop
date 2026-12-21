@@ -121,12 +121,4 @@ end; $$;
 revoke all on function public.crm_record_response(uuid,uuid,boolean,text,text) from public, anon, authenticated;
 grant execute on function public.crm_record_response(uuid,uuid,boolean,text,text) to service_role;
 
--- Existing schema allowed every authenticated user to see private booking data.
--- Express uses service_role for public submissions, so no browser database grant is needed.
-revoke all on public.bookings, public.contacts from public, anon, authenticated;
-revoke all on public.admin_profiles, public.booking_status_history, public.notification_logs from public, anon, authenticated;
--- Keep booking reference uploads unchanged, but restrict direct private downloads.
-create policy crm_no_staff_booking_reference_read on storage.objects as restrictive for select
-  to anon, authenticated using (bucket_id <> 'booking-references');
-
 commit;
