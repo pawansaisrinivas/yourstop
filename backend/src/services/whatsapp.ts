@@ -20,7 +20,8 @@ export const sendWhatsAppNotification = async (booking: BookingRecord) => {
       const url = `https://graph.facebook.com/v18.0/${env.META_WHATSAPP_PHONE_NUMBER_ID}/messages`;
       
       // Dispatch alert to Admin WhatsApp
-      await fetch(url, {
+      const response = await fetch(url, {
+        signal: AbortSignal.timeout(15000),
         method: 'POST',
         headers: {
           'Authorization': `Bearer ${env.META_WHATSAPP_ACCESS_TOKEN}`,
@@ -34,7 +35,13 @@ export const sendWhatsAppNotification = async (booking: BookingRecord) => {
         }),
       });
 
-      console.log(`[Meta WhatsApp] Dispatched notification for booking ${booking.booking_id}`);
+      if (!response.ok) {
+        console.error('[Meta WhatsApp] Provider rejected request:', response.status);
+        return { success: false, error: 'WhatsApp provider rejected request' };
+      }
+      const result = await response.json() as { messages?: { id: string }[] };
+      if (!result.messages?.[0]?.id) return { success: false, error: 'Missing provider message ID' };
+      console.log(`[Meta WhatsApp] Accepted notification for booking ${booking.booking_id}`);
       return { success: true };
     } catch (error: any) {
       console.error('[Meta WhatsApp Error]:', error.message || error);
@@ -43,7 +50,7 @@ export const sendWhatsAppNotification = async (booking: BookingRecord) => {
     }
   } else {
     console.log(`[Meta WhatsApp Simulated Log] WhatsApp notification ready for ${env.META_WHATSAPP_ADMIN_NUMBER}: ${booking.booking_id}`);
-    return { success: true, simulated: true };
+    return { success: false, simulated: true };
   }
 };
 
