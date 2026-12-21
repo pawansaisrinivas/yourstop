@@ -233,6 +233,58 @@ const portfolioProjects: PortfolioProject[] = [
 
     image: '/images/portfolio/udbhav-2025.jpg',
   },
+  {
+    "id": "jawed-habib-tadepalli",
+    "name": "Jawed Habib – Tadepalli",
+    "client": "Beauty & Lifestyle · Ongoing Collaboration",
+    "category": "Marketing",
+    "tags": [
+      "Social Media",
+      "Strategy",
+      "Business Development"
+    ],
+    "challenge": "Support the Tadepalli salon’s local brand visibility and customer engagement through consistent digital communication.",
+    "solution": "Ongoing social media handling, creative content planning and business development support tailored to the local salon audience.",
+    "deliverables": [
+      "Social Media Handling",
+      "Content Strategy",
+      "Creative Designing",
+      "Reels & Short-Form Content",
+      "Business Development"
+    ],
+    "results": [
+      "Ongoing social media support",
+      "Local brand communication",
+      "Strategic business development support"
+    ],
+    "image": ""
+  },
+  {
+    "id": "mawas-kitchen-tadepalli",
+    "name": "Mawas Kitchen – Tadepalli",
+    "client": "Food & Hospitality · Ongoing Collaboration",
+    "category": "Marketing",
+    "tags": [
+      "Social Media",
+      "Content Strategy",
+      "Business Development"
+    ],
+    "challenge": "Support the restaurant’s local visibility and customer engagement through food-focused digital content.",
+    "solution": "Ongoing social media handling, promotional content planning and business development support tailored to the restaurant’s audience.",
+    "deliverables": [
+      "Social Media Handling",
+      "Food Content Creation",
+      "Promotional Reels",
+      "Marketing Strategy",
+      "Business Development"
+    ],
+    "results": [
+      "Ongoing social media support",
+      "Food-focused brand communication",
+      "Strategic business development support"
+    ],
+    "image": ""
+  },
 ];
 
 /* =========================================================
@@ -256,7 +308,7 @@ function ProjectImage({
 }) {
   const [hasError, setHasError] = useState(false);
 
-  if (hasError) {
+  if (hasError || !src) {
     return (
       <div
         className={`w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-studio-orange/30 via-studio-charcoal to-studio-black ${className}`}
