@@ -168,7 +168,7 @@ leadsRouter.post('/ai/search',adminOnly,route(async(req,res)=>{
  if(!key)return fail(res,503,'Gemini API key is not configured.');
  const {data:claimed,error:lockError}=await db().rpc('crm_claim_ai_search');
  if(lockError)return dbError(res,lockError);
- if(!claimed)return fail(res,429,'Search already attempted in the past 24 hours.');
+ if(!claimed)return fail(res,429,'Please wait 2 minutes between search attempts.');
  try{
  const catalog=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',{headers:{'x-goog-api-key':key},signal:AbortSignal.timeout(10000)});
  if(!catalog.ok)return fail(res,502,'Gemini model discovery failed (HTTP '+catalog.status+'). Check API key permissions.');
