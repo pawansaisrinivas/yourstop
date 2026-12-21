@@ -257,7 +257,7 @@ const portfolioProjects: PortfolioProject[] = [
       "Local brand communication",
       "Strategic business development support"
     ],
-    "image": ""
+    "image": "/images/portfolio/jh.jpg"
   },
   {
     "id": "mawas-kitchen-tadepalli",
@@ -283,7 +283,7 @@ const portfolioProjects: PortfolioProject[] = [
       "Food-focused brand communication",
       "Strategic business development support"
     ],
-    "image": ""
+    "image": "/images/portfolio/download.png"
   },
 ];
 
