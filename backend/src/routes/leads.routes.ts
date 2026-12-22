@@ -163,17 +163,30 @@ leadsRouter.get('/ai/prospects',adminOnly,route(async(_req,res)=>{
  const {data,error}=await db().from('crm_ai_prospects').select('*').order('score',{ascending:false}).limit(200);
  if(error)return dbError(res,error);ok(res,data);
 }));
+let aiSearchRunning=false;
+let aiSearchRound=0;
 leadsRouter.post('/ai/search',adminOnly,route(async(req,res)=>{
  const key=process.env.TAVILY_API_KEY;
  if(!key)return fail(res,503,'Tavily API key is not configured.');
+ if(aiSearchRunning)return fail(res,409,'A search is already running. Please wait for it to finish.');
+ aiSearchRunning=true;
  try {
- const queries=['Vijayawada Tadepalli new restaurant cafe boutique salon opening business contact phone Instagram','Vijayawada Mangalagiri interiors real estate clinics new business launch contact website','Vijayawada local established businesses social media marketing hiring content creator contact'];
+ const cutoff=new Date().toISOString();
+ const groups=[
+ ['Vijayawada Tadepalli new restaurant cafe boutique salon opening business contact phone Instagram','Mangalagiri interiors real estate clinics new business launch contact website','Vijayawada established businesses hiring social media marketing content creator'],
+ ['Kanuru Poranki Patamata new boutique salon fitness studio inauguration business contact','Tadepalli Mangalagiri new dental clinic hospital diagnostic centre opening','Vijayawada restaurant cafe hotel new branch opening Instagram contact'],
+ ['Vijayawada Benz Circle Guru Nanak Colony new retail showroom fashion store opening','Mangalagiri Tadepalli real estate project launch interior design studio contact','Vijayawada local business hiring digital marketing executive videographer content creator'],
+ ['Vijayawada Bhavanipuram Gollapudi new businesses restaurant showroom opening','Kanuru Tadigadapa Penamaluru new clinic gym preschool business opening','Vijayawada Mangalagiri local business expansion launch exhibition marketing contact']
+ ];
+ const queries=groups[aiSearchRound++%groups.length];
  const batches=await Promise.allSettled(queries.map(async query=>{const response=await fetch('https://api.tavily.com/search',{method:'POST',signal:AbortSignal.timeout(25000),headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({query,search_depth:'basic',max_results:20,include_answer:false,include_raw_content:false})});
  if(!response.ok){console.warn('[Tavily provider]',response.status);throw new Error('Web search HTTP '+response.status);}
  return await response.json() as any;}));
  const successful=batches.flatMap(b=>b.status==='fulfilled'?[b.value]:[]);
  if(!successful.length)return fail(res,502,'Web search unavailable. Check Tavily access and quota.');
- const payload={results:successful.flatMap(b=>Array.isArray(b.results)?b.results:[])};
+ const uniqueSources=new Map<string,any>();
+ for(let i=0;i<20;i++)for(const b of successful){const x=b.results?.[i];if(x?.url&&!uniqueSources.has(x.url))uniqueSources.set(x.url,x);}
+ const payload={results:[...uniqueSources.values()]};
  const sources=(Array.isArray(payload.results)?payload.results:[]).filter((x:any)=>typeof x.url==='string'&&/^https?:\/\//i.test(x.url)&&x.url.length<=500&&typeof x.content==='string').slice(0,45).map((x:any,i:number)=>({id:i,title:String(x.title||'').slice(0,300),content:x.content.slice(0,1800),url:x.url}));
  let parsed:z.infer<typeof prospectSchema>[]=[];
  const gemini=process.env.GEMINI_API_KEY;
@@ -232,8 +245,13 @@ leadsRouter.post('/ai/search',adminOnly,route(async(req,res)=>{
  }));
  let count=0;
  if(rows.length){const saved=await db().from('crm_ai_prospects').upsert(enriched,{onConflict:'identity',ignoreDuplicates:true}).select('id');if(saved.error)return dbError(res,saved.error);count=saved.data?.length||0;}
- ok(res,{count});
+ // Preserve selected prospects and any prospect reviewed while this search was running.
+ const cleanup=await db().from('crm_ai_prospects').delete().in('status',['New','Rejected']).lt('created_at',cutoff).select('id');
+ if(cleanup.error)return dbError(res,cleanup.error);
+ console.info('[AI search result]',JSON.stringify({sources:sources.length,validated:parsed.length,new:count,removed:cleanup.data?.length||0}));
+ ok(res,{count,removed:cleanup.data?.length||0,sources:sources.length,validated:parsed.length});
  }catch(e){console.error('[AI lead search]',e instanceof Error?e.name:'error');fail(res,502,'Lead discovery failed. Check web search availability and try again.');}
+ finally{aiSearchRunning=false;}
 }));
 leadsRouter.patch('/ai/prospects/:id',adminOnly,route(async(req,res)=>{
  const id=uuid.parse(req.params.id);
