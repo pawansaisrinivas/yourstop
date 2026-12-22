@@ -210,8 +210,28 @@ leadsRouter.post('/ai/search',adminOnly,route(async(req,res)=>{
  if(!existing.data||existing.data.length<500)break;
  }
  const rows=parsed.flatMap(p=>{const name=norm(p.business_name);if(!name||seen.has(name))return [];seen.add(name);return [{...p,identity:p.business_name.trim().toLowerCase().replace(/\s+/g,' ')+'|'+p.locality.trim().toLowerCase().replace(/\s+/g,' ')}];});
+ // Enrich each new prospect from business-specific public search excerpts.
+ const enriched=await Promise.all(rows.map(async p=>{
+ const blank={phone:'',email:'',website:'',instagram:'',contact_source:'',map_link:'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(p.business_name+' '+p.locality+' Andhra Pradesh India')};
+ try{
+ const contact=await fetch('https://api.tavily.com/search',{method:'POST',signal:AbortSignal.timeout(12000),headers:{Authorization:'Bearer '+key,'Content-Type':'application/json'},body:JSON.stringify({query:p.business_name+' '+p.locality+' official business contact phone email Instagram website',search_depth:'basic',max_results:5,include_answer:false})});
+ if(!contact.ok)return {...p,...blank};
+ const data=await contact.json() as any;
+ const nameWords=p.business_name.toLowerCase().split(/\s+/).filter(w=>w.length>2);
+ const matches=(Array.isArray(data.results)?data.results:[]).filter((x:any)=>typeof x.content==='string'&&typeof x.url==='string'&&/^https?:\/\//i.test(x.url)&&nameWords.length&&nameWords.every(w=>(String(x.title)+' '+x.content).toLowerCase().includes(w))&&(String(x.title)+' '+x.content).toLowerCase().includes(p.locality.toLowerCase()));
+ for(const x of matches){
+ const content=String(x.content);
+ const phone=content.match(/(?:phone|contact|call|tel|mobile|whatsapp)\s*[:\-]?\s*((?:\+91[\s-]?)?[6-9]\d{4}[\s-]?\d{5})\b/i)?.[1]||'';
+ const email=content.match(/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i)?.[0]||'';
+ const instagram=content.match(/https?:\/\/(?:www\.)?instagram\.com\/[a-zA-Z0-9_.]+\/?/i)?.[0]||'';
+ const website=content.match(/(?:official website|website)\s*:\s*(https?:\/\/[^\s<>"\])]+)/i)?.[1]||'';
+ if(phone||email||instagram||website)return {...p,...blank,phone,email,instagram,website,contact_source:x.url.slice(0,1000)};
+ }
+ return {...p,...blank};
+ }catch{return {...p,...blank};}
+ }));
  let count=0;
- if(rows.length){const saved=await db().from('crm_ai_prospects').upsert(rows,{onConflict:'identity',ignoreDuplicates:true}).select('id');if(saved.error)return dbError(res,saved.error);count=saved.data?.length||0;}
+ if(rows.length){const saved=await db().from('crm_ai_prospects').upsert(enriched,{onConflict:'identity',ignoreDuplicates:true}).select('id');if(saved.error)return dbError(res,saved.error);count=saved.data?.length||0;}
  ok(res,{count});
  }catch(e){console.error('[AI lead search]',e instanceof Error?e.name:'error');fail(res,502,'Lead discovery failed. Check web search availability and try again.');}
 }));
