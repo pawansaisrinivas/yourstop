@@ -1,10 +1,7 @@
-import { Resend } from 'resend';
-import { env, isResendConfigured } from '../config/env';
 import { BookingRecord } from './supabase';
 
-const resendClient = isResendConfigured()
-  ? new Resend(env.RESEND_API_KEY)
-  : null;
+
+const escapeHtml = (value: unknown) => String(value ?? '').replace(/[&<>"']/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch] || ch));
 
 export const sendBookingNotificationEmails = async (
   booking: BookingRecord
@@ -42,7 +39,7 @@ export const sendBookingNotificationEmails = async (
 
             <p>
               <span class="badge">
-                ID: ${booking.booking_id}
+                ID: ${escapeHtml(booking.booking_id)}
               </span>
             </p>
           </div>
@@ -50,14 +47,14 @@ export const sendBookingNotificationEmails = async (
           <div class="field-row">
             <span class="label">Customer Name:</span>
             <span class="value">
-              <strong>${booking.customer_name}</strong>
+              <strong>${escapeHtml(booking.customer_name)}</strong>
             </span>
           </div>
 
           <div class="field-row">
             <span class="label">Business / Org:</span>
             <span class="value">
-              ${booking.business_name || 'N/A'}
+              ${escapeHtml(booking.business_name || 'N/A')}
             </span>
           </div>
 
@@ -66,54 +63,54 @@ export const sendBookingNotificationEmails = async (
 
             <span class="value">
               <a
-                href="mailto:${booking.email}"
+                href="mailto:${escapeHtml(booking.email)}"
                 style="color: #FF7A00;"
               >
-                ${booking.email}
+                ${escapeHtml(booking.email)}
               </a>
             </span>
           </div>
 
           <div class="field-row">
             <span class="label">Phone:</span>
-            <span class="value">${booking.phone}</span>
+            <span class="value">${escapeHtml(booking.phone)}</span>
           </div>
 
           <div class="field-row">
             <span class="label">WhatsApp:</span>
             <span class="value">
-              ${booking.whatsapp || 'N/A'}
+              ${escapeHtml(booking.whatsapp || 'N/A')}
             </span>
           </div>
 
           <div class="field-row">
             <span class="label">Instagram:</span>
             <span class="value">
-              ${booking.instagram_handle || 'N/A'}
+              ${escapeHtml(booking.instagram_handle || 'N/A')}
             </span>
           </div>
 
           <div class="field-row">
             <span class="label">Selected Service:</span>
             <span class="value">
-              <strong>${booking.selected_service}</strong>
+              <strong>${escapeHtml(booking.selected_service)}</strong>
             </span>
           </div>
 
           <div class="field-row">
             <span class="label">Budget:</span>
-            <span class="value">${booking.budget}</span>
+            <span class="value">${escapeHtml(booking.budget)}</span>
           </div>
 
           <div class="field-row">
             <span class="label">Target Deadline:</span>
-            <span class="value">${booking.deadline}</span>
+            <span class="value">${escapeHtml(booking.deadline)}</span>
           </div>
 
           <div class="field-row">
             <span class="label">Preferred Channel:</span>
             <span class="value">
-              ${booking.preferred_communication}
+              ${escapeHtml(booking.preferred_communication)}
             </span>
           </div>
 
@@ -123,7 +120,7 @@ export const sendBookingNotificationEmails = async (
                 <div class="field-row">
                   <span class="label">Attached File:</span>
                   <span class="value">
-                    ${booking.reference_file_name}
+                    ${escapeHtml(booking.reference_file_name)}
                   </span>
                 </div>
               `
@@ -134,7 +131,7 @@ export const sendBookingNotificationEmails = async (
             <span class="label">Project Description:</span>
 
             <div class="description-box">
-              ${booking.project_description}
+              ${escapeHtml(booking.project_description)}
             </div>
           </div>
 
@@ -254,12 +251,12 @@ export const sendBookingNotificationEmails = async (
           </div>
 
           <h2>
-            Thank you, ${booking.customer_name}!
+            Thank you, ${escapeHtml(booking.customer_name)}!
           </h2>
 
           <p>
             We’ve received your project booking request for
-            <strong>${booking.selected_service}</strong>.
+            <strong>${escapeHtml(booking.selected_service)}</strong>.
             Our team is currently reviewing your details and requirements.
           </p>
 
@@ -276,7 +273,7 @@ export const sendBookingNotificationEmails = async (
             </div>
 
             <div class="booking-code">
-              ${booking.booking_id}
+              ${escapeHtml(booking.booking_id)}
             </div>
 
           </div>
@@ -293,7 +290,7 @@ export const sendBookingNotificationEmails = async (
 
             <li>
               We will get in touch via
-              <strong>${booking.preferred_communication}</strong>
+              <strong>${escapeHtml(booking.preferred_communication)}</strong>
               within 12–24 business hours to discuss timeline and proposal.
             </li>
           </ul>
@@ -305,7 +302,7 @@ export const sendBookingNotificationEmails = async (
           </p>
 
           <a
-            href="https://wa.me/917995481098?text=Hi%20YourStop%20Studio,%20I'm%20following%20up%20on%20my%20booking%20${booking.booking_id}"
+            href="https://wa.me/917995481098?text=Hi%20YourStop%20Studio,%20I'm%20following%20up%20on%20my%20booking%20${escapeHtml(booking.booking_id)}"
             class="cta-btn"
           >
             Chat on WhatsApp
@@ -337,124 +334,28 @@ export const sendBookingNotificationEmails = async (
     </html>
   `;
 
-  // =========================================================
-  // RESEND EMAIL DISPATCH
-  // =========================================================
-
-  if (!resendClient) {
-    console.warn(
-      `[Resend] Email sending disabled. Check RESEND_API_KEY configuration.`
-    );
-
-    return {
-      success: false,
-      simulated: true,
-    };
-  }
-
-  try {
-    // ---------------------------------------------------------
-    // 1. SEND NEW BOOKING NOTIFICATION TO YOURSTOP STUDIO
-    // ---------------------------------------------------------
-
-    console.log(
-      `[Resend] Sending studio notification to ${env.STUDIO_RECIPIENT_EMAIL}...`
-    );
-
-    const studioResult = await resendClient.emails.send({
-      from: env.RESEND_FROM_EMAIL,
-
-      to: [env.STUDIO_RECIPIENT_EMAIL],
-
-      // Replying to this email will reply directly to the customer.
-      replyTo: booking.email,
-
-      subject:
-        `🚨 [New Booking] ${booking.booking_id} - ` +
-        `${booking.customer_name} (${booking.selected_service})`,
-
-      html: studioHtml,
-    });
-
-    if (studioResult.error) {
-      console.error(
-        '[Resend] Studio notification failed:',
-        studioResult.error
-      );
-    } else {
-      console.log(
-        `[Resend] Studio notification sent successfully. ID:`,
-        studioResult.data?.id
-      );
-    }
-
-    // ---------------------------------------------------------
-    // 2. SEND BOOKING CONFIRMATION TO CUSTOMER
-    // ---------------------------------------------------------
-
-    console.log(
-      `[Resend] Sending customer confirmation to ${booking.email}...`
-    );
-
-    const customerResult = await resendClient.emails.send({
-      from: env.RESEND_FROM_EMAIL,
-
-      // IMPORTANT:
-      // Confirmation goes to the person who booked the service.
-      to: [booking.email],
-
-      // If the customer replies, the response goes to your Gmail.
-      replyTo: env.STUDIO_RECIPIENT_EMAIL,
-
-      subject:
-        `We've received your request — YourStop Studio | ` +
-        `${booking.booking_id}`,
-
-      html: customerHtml,
-    });
-
-    if (customerResult.error) {
-      console.error(
-        '[Resend] Customer confirmation failed:',
-        customerResult.error
-      );
-    } else {
-      console.log(
-        `[Resend] Customer confirmation sent successfully to ${booking.email}. ID:`,
-        customerResult.data?.id
-      );
-    }
-
-    // ---------------------------------------------------------
-    // CHECK IF EITHER EMAIL FAILED
-    // ---------------------------------------------------------
-
-    if (studioResult.error || customerResult.error) {
-      return {
-        success: false,
-        studioError: studioResult.error || null,
-        customerError: customerResult.error || null,
-      };
-    }
-
-    console.log(
-      `[Resend] Successfully dispatched all emails for booking ${booking.booking_id}`
-    );
-
-    return {
-      success: true,
-      studioEmailId: studioResult.data?.id,
-      customerEmailId: customerResult.data?.id,
-    };
-  } catch (error: any) {
-    console.error(
-      '[Resend] Unexpected error:',
-      error?.message || error
-    );
-
-    return {
-      success: false,
-      error: error?.message || 'Unknown Resend error',
-    };
-  }
+  const send = async (to: string, subject: string, body: string, html: string) => {
+    try {
+      const url = process.env.MAIL_API_URL;
+      const secret = process.env.MAIL_API_SECRET;
+      if (!url || !secret) return false;
+      const endpoint = new URL(url);
+      if (endpoint.origin !== 'https://script.google.com' || !/^\/macros\/s\/[\w-]+\/exec$/.test(endpoint.pathname)) return false;
+      const response = await fetch(endpoint.toString(), {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({secret,to,subject,body,html}),
+        signal: AbortSignal.timeout(15000),
+      });
+      const result = await response.json() as {success?: boolean};
+      return response.ok && result.success === true;
+    } catch { return false; }
+  };
+  const [studio, customer] = await Promise.all([
+    send('yourstopstudio@gmail.com', 'New booking | '+booking.booking_id,
+      'A new booking has been received. Reference: '+booking.booking_id+'. Review it in https://yourstopstudio.netlify.app/admin', studioHtml),
+    send(booking.email, 'YourStop Studio - Booking confirmation | '+booking.booking_id,
+      'Thank you for your booking. Reference: '+booking.booking_id+'. Our team will review your request and contact you.', customerHtml),
+  ]);
+  console.info('[Booking mail]', {studioAccepted:studio, customerAccepted:customer});
+  return {success:studio && customer};
 };
