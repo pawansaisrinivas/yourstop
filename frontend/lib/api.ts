@@ -2,88 +2,46 @@ import { BookingRecord } from '../types';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'https://yourstop-studio.onrender.com';
 
-// ---------------------------------------------------------------------------
-// Backend availability probe — cached per page session so we only hit
-// the network once and never surface raw "TypeError: Failed to fetch" noise.
-// ---------------------------------------------------------------------------
-let _backendAvailable: boolean | null = null;
-
-const isBackendAvailable = async (): Promise<boolean> => {
-  if (_backendAvailable !== null) return _backendAvailable;
+// Public submissions must never simulate success.
+const publicRequest = async (path: string, options: RequestInit) => {
+  const base = API_BASE_URL.replace(/\/+$/, '');
+  // Wake the free backend before sending a non-idempotent POST.
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 2000); // 2 s timeout
-    const res = await fetch(`${API_BASE_URL}/api/health`, {
-      method: 'GET',
-      signal: controller.signal,
+    const health = await fetch(base + '/api/health', {
+      cache: 'no-store', signal: AbortSignal.timeout(90000),
     });
-    clearTimeout(timeout);
-    _backendAvailable = res.ok;
+    if (!health.ok) throw new Error('Unavailable');
   } catch {
-    _backendAvailable = false;
+    throw new Error('Our server is temporarily unavailable. Your form has not been submitted. Please try again or contact us on WhatsApp at +91 7995481098.');
   }
-  if (!_backendAvailable) {
-    console.info(
-      '[YourStop Studio] Backend server is offline — running in preview/demo mode with mock data.'
-    );
+  let response: Response;
+  try {
+    response = await fetch(base + path, {
+      ...options, signal: AbortSignal.timeout(90000),
+    });
+  } catch {
+    throw new Error('We could not confirm your submission. Your details are still in the form. Please contact us on WhatsApp at +91 7995481098 before retrying to avoid duplicate requests.');
   }
-  return _backendAvailable;
+  const data = await response.json().catch(() => null);
+  if (!response.ok || data?.success !== true) {
+    throw new Error(data?.error || 'Submission could not be confirmed. Please contact us on WhatsApp at +91 7995481098.');
+  }
+  return data;
 };
-
-// ---------------------------------------------------------------------------
-// Public API helpers
-// ---------------------------------------------------------------------------
 
 export const submitBookingForm = async (formData: FormData) => {
-  const online = await isBackendAvailable();
-  if (online) {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/bookings`, {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Failed to submit booking');
-      return data;
-    } catch (err: any) {
-      // Server returned an error (not a network error) — surface it
-      if (err.message !== 'Failed to fetch') throw err;
-    }
+  const result = await publicRequest('/api/bookings', {method:'POST', body:formData});
+  if (!result.data || typeof result.data.booking_id !== 'string' || !result.data.booking_id) {
+    throw new Error('Booking confirmation could not be verified. Please contact us on WhatsApp before retrying.');
   }
-
-  // Offline / demo fallback
-  const randomId = `YSS-2026-${Math.random().toString(36).substring(2, 7).toUpperCase()}`;
-  return {
-    success: true,
-    message: 'Booking submitted successfully',
-    data: {
-      booking_id: randomId,
-      customer_name: (formData.get('customer_name') as string) || 'Valued Client',
-      selected_service: (formData.get('selected_service') as string) || 'Website Development',
-      created_at: new Date().toISOString(),
-      whatsapp_url: `https://wa.me/917995481098?text=Hi%20YourStop%20Studio!%20Following%20up%20on%20booking%20${randomId}`,
-    },
-  };
+  return result;
 };
 
-export const submitContactForm = async (contactData: any) => {
-  const online = await isBackendAvailable();
-  if (online) {
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/contacts`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(contactData),
-      });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.error || 'Failed to send message');
-      return data;
-    } catch (err: any) {
-      if (err.message !== 'Failed to fetch') throw err;
-    }
-  }
-  return { success: true, message: 'Message sent successfully!' };
-};
+export const submitContactForm = async (contactData: any) =>
+  publicRequest('/api/contacts', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify(contactData),
+  });
 
 async function adminRequest(path: string, options: RequestInit = {}) {
   const { supabase } = await import('./supabase');
