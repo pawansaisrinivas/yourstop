@@ -20,34 +20,44 @@ export default function AdminLoginPage() {
   const [errorMsg,setErrorMsg]=useState('');
   const [successMsg,setSuccessMsg]=useState('');
   const [isSubmitting,setIsSubmitting]=useState(false);
+  const [loginProgress,setLoginProgress]=useState('Authenticating...');
   const router=useRouter();
 
   const handleLogin=async(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault();
     if(isSubmitting)return;
-    setErrorMsg('');setSuccessMsg('');setIsSubmitting(true);
+    setErrorMsg('');setSuccessMsg('');setLoginProgress('Authenticating...');setIsSubmitting(true);
     try{
       const normalizedEmail=email.trim().toLowerCase();
       const {data,error}=await supabase.auth.signInWithPassword({email:normalizedEmail,password});
       if(error||!data.user||!data.session){setErrorMsg('Invalid email or password.');return;}
       const endpoint=role==='admin'?'/api/admin/stats':'/api/leads/me';
-      let response:Response;
-      try{
+      let response:Response|undefined;
+      const deadline=Date.now()+90000;
+      setLoginProgress('Connecting to server...');
+      while(Date.now()<deadline){
         const controller=new AbortController();
-        const timeout=window.setTimeout(()=>controller.abort(),20000);
+        const timeout=window.setTimeout(()=>controller.abort(),Math.min(20000,Math.max(1,deadline-Date.now())));
         try{
-          response=await fetch(`${API_BASE_URL}${endpoint}`,{
+          const attempt=await fetch(`${API_BASE_URL}${endpoint}`,{
             method:'GET',
             headers:{Authorization:`Bearer ${data.session.access_token}`,Accept:'application/json'},
             cache:'no-store',
             signal:controller.signal,
           });
+          if(![408,429,500,502,503,504].includes(attempt.status)){
+            response=attempt;break;
+          }
+        }catch{
+          // Retry transient connectivity failures without repeating password authentication.
         }finally{window.clearTimeout(timeout);}
-      }catch(networkError){
+        setLoginProgress('Server is starting up. Please wait...');
+        const remaining=deadline-Date.now();
+        if(remaining>0)await new Promise<void>(resolve=>window.setTimeout(resolve,Math.min(2000,remaining)));
+      }
+      if(!response){
         await supabase.auth.signOut();
-        setErrorMsg(networkError instanceof DOMException&&networkError.name==='AbortError'
-          ?'The server is taking too long to respond. Please try again.'
-          :'Unable to connect to the staff server. Please try again.');
+        setErrorMsg('The staff server is temporarily unavailable. Please try again shortly.');
         return;
       }
       if(!response.ok){
@@ -125,7 +135,7 @@ export default function AdminLoginPage() {
         </div>
         <Field icon="mail" label="Email Address"><input type="email" required autoComplete="email" placeholder="you@yourstopstudio.com" value={email} onChange={e=>setEmail(e.target.value)} disabled={isSubmitting} className="w-full pl-10 pr-4 py-3 rounded-xl bg-studio-black border border-white/10 text-sm text-white placeholder-studio-muted focus:border-studio-orange focus:outline-none"/></Field>
         <Field icon="lock" label="Password"><input type="password" required autoComplete="current-password" placeholder="••••••••" value={password} onChange={e=>setPassword(e.target.value)} disabled={isSubmitting} className="w-full pl-10 pr-4 py-3 rounded-xl bg-studio-black border border-white/10 text-sm text-white placeholder-studio-muted focus:border-studio-orange focus:outline-none"/></Field>
-        <button type="submit" disabled={isSubmitting} className="w-full py-3.5 rounded-xl bg-studio-orange font-bold text-xs text-white shadow-glow hover:bg-orange-600 transition-colors flex items-center justify-center gap-2 mt-6 disabled:opacity-60">{isSubmitting?'Authenticating...':'Sign In to Dashboard'}{!isSubmitting&&<ArrowRight className="w-4 h-4"/>}</button>
+        <button type="submit" disabled={isSubmitting} className="w-full py-3.5 rounded-xl bg-studio-orange font-bold text-xs text-white shadow-glow hover:bg-orange-600 transition-colors flex items-center justify-center gap-2 mt-6 disabled:opacity-60">{isSubmitting?loginProgress:'Sign In to Dashboard'}{!isSubmitting&&<ArrowRight className="w-4 h-4"/>}</button>
       </form>:<form onSubmit={handleRegister} className="space-y-4">
         <Field icon="user" label="Full Name"><input required maxLength={150} value={fullName} onChange={e=>setFullName(e.target.value)} className="w-full pl-10 pr-4 py-3 rounded-xl bg-studio-black border border-white/10 text-sm text-white focus:border-studio-orange focus:outline-none"/></Field>
         <Field icon="mail" label="Email Address"><input type="email" required autoComplete="email" value={email} onChange={e=>setEmail(e.target.value)} className="w-full pl-10 pr-4 py-3 rounded-xl bg-studio-black border border-white/10 text-sm text-white focus:border-studio-orange focus:outline-none"/></Field>
