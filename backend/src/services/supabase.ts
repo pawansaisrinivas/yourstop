@@ -132,6 +132,11 @@ export const saveBooking = async (
     return data as BookingRecord;
   }
 
+  if (process.env.NODE_ENV === 'production' || process.env.RENDER === 'true') {
+    console.error('[Booking] Persistent database unavailable; booking refused');
+    throw new Error('Booking storage unavailable');
+  }
+
   // No Supabase configured — use local store
   const record: BookingRecord = {
     ...bookingData,
