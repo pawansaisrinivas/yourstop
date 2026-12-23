@@ -6,6 +6,31 @@ import { supabaseAdmin } from '../services/supabase';
 
 export const staffRouter = Router();
 
+async function staffMail(to: string, subject: string, body: string): Promise<void> {
+  try {
+    const url = process.env.MAIL_API_URL;
+    const secret = process.env.MAIL_API_SECRET;
+    if (!url || !secret) { console.warn('[Staff mail] Not configured'); return; }
+    const endpoint = new URL(url);
+    if (endpoint.origin !== 'https://script.google.com' || !/^\/macros\/s\/[\w-]+\/exec$/.test(endpoint.pathname)) {
+      console.warn('[Staff mail] Invalid endpoint'); return;
+    }
+    const response = await fetch(endpoint.toString(), {
+      method: 'POST', headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({secret,to,subject,body}),
+      signal: AbortSignal.timeout(15000),
+    });
+    const result = await response.json() as {success?: boolean};
+    if (!response.ok || result.success !== true) {
+      console.warn('[Staff mail] Provider rejected request'); return;
+    }
+    console.info('[Staff mail] Accepted by mail engine');
+  } catch {
+    console.warn('[Staff mail] Request failed or delivery uncertain');
+  }
+}
+
+
 type StaffRequest = Request & { staff?: { id: string; role: 'admin' | 'employee'; name: string } };
 
 const auth = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, {
@@ -76,6 +101,10 @@ staffRouter.post('/register', handler(async (req, res) => {
   }
 
   ok(res, request.data, 201);
+  void staffMail(email, 'YourStop Studio - Registration received',
+    'Hello '+body.full_name+',\n\nYour employee registration has been received and is pending administrator approval. We will notify you when your request is reviewed.\n\nYourStop Studio');
+  void staffMail('yourstopstudio@gmail.com', 'YourStop Studio - New employee request',
+    'A new employee registration is awaiting review. Please sign in to https://yourstopstudio.netlify.app/admin to review it.');
 }));
 
 const requireStaff = async (req: StaffRequest, res: Response, next: NextFunction) => {
@@ -172,12 +201,14 @@ staffRouter.post('/employee-requests/:id/approve', adminOnly, handler(async (req
   if (reviewed.error) console.error('[Staff] Approved employee but failed to mark request reviewed', reviewed.error);
 
   ok(res, inserted.data);
+  void staffMail(String(inserted.data.email), 'YourStop Studio - Account approved',
+    'Hello '+inserted.data.full_name+',\n\nYour employee account is approved. Sign in at https://yourstopstudio.netlify.app/admin using the Employee option.\n\nYourStop Studio');
 }));
 
 staffRouter.post('/employee-requests/:id/reject', adminOnly, handler(async (req, res) => {
   const id = uuid.parse(req.params.id);
   const actor = req.staff!;
-  const request = await db().from('crm_employee_requests').select('id,user_id').eq('id', id).eq('status', 'Pending').maybeSingle();
+  const request = await db().from('crm_employee_requests').select('id,user_id,email').eq('id', id).eq('status', 'Pending').maybeSingle();
   if (request.error) return fail(res, 500, 'Unable to load employee request.');
   if (!request.data) return fail(res, 404, 'Pending employee request not found.');
 
@@ -194,6 +225,8 @@ staffRouter.post('/employee-requests/:id/reject', adminOnly, handler(async (req,
     if (removed.error) console.error('[Staff] Rejected request auth cleanup failed', removed.error);
   }
   ok(res, { id, status: 'Rejected' });
+  void staffMail(String(request.data.email), 'YourStop Studio - Registration update',
+    'Your employee registration request was not approved. Please contact yourstopstudio@gmail.com if you have questions.\n\nYourStop Studio');
 }));
 
 function presence(lastSeen: string | null, active: boolean) {
@@ -234,6 +267,8 @@ staffRouter.post('/employees', adminOnly, handler(async (req, res) => {
     return fail(res, 500, 'Unable to save employee account.');
   }
   ok(res, { ...inserted.data, presence_status: 'Offline' }, 201);
+  void staffMail(email, 'Welcome to YourStop Studio',
+    'Hello '+body.full_name+',\n\nYour employee account has been created. Sign in at https://yourstopstudio.netlify.app/admin using the Employee option.\n\nYourStop Studio');
 }));
 
 staffRouter.patch('/employees/:id', adminOnly, handler(async (req, res) => {
