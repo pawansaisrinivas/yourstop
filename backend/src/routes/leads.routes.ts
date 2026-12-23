@@ -58,6 +58,38 @@ const route = (fn:(req:StaffRequest,res:Response)=>Promise<void>) => (req:StaffR
     console.error('[CRM]',e); return fail(res,500,'CRM operation failed.');
   });
 };
+
+ // CRM alerts use an approved template, not free-form messages outside the service window.
+ // Keep client response details inside the authenticated portal.
+async function notifyEmployeeUpdate(staff: NonNullable<StaffRequest['staff']>, action: string) {
+  if (staff.role !== 'employee') return;
+  const template = process.env.META_WHATSAPP_CRM_TEMPLATE;
+  const version = process.env.META_WHATSAPP_GRAPH_VERSION;
+  if (!template || !version || !/^v\d+\.\d+$/.test(version) || !env.META_WHATSAPP_ACCESS_TOKEN || !env.META_WHATSAPP_PHONE_NUMBER_ID) {
+    console.warn('[CRM WhatsApp] Not configured; alert not sent');
+    return;
+  }
+  try {
+    const response = await fetch(`https://graph.facebook.com/${version}/${env.META_WHATSAPP_PHONE_NUMBER_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${env.META_WHATSAPP_ACCESS_TOKEN}`, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        messaging_product: 'whatsapp', to: '917995481098', type: 'template',
+        template: { name: template, language: { code: 'en_US' }, components: [
+          { type: 'body', parameters: [
+            { type: 'text', text: staff.name.replace(/\s+/g, ' ').slice(0,150) || 'Employee' },
+            { type: 'text', text: action }
+          ] }
+        ] }
+      })
+    });
+    if (!response.ok) { console.error('[CRM WhatsApp] API rejected alert', response.status); return; }
+    const result = await response.json() as { messages?: { id?: string }[] };
+    console.info('[CRM WhatsApp] Accepted by Meta', result.messages?.[0]?.id || 'No message ID');
+  } catch (error) { console.error('[CRM WhatsApp] Request failed', error instanceof Error ? error.name : 'Unknown error'); }
+}
+
 leadsRouter.use(requireStaff);
 leadsRouter.get('/me',(req:StaffRequest,res)=>ok(res,req.staff));
 leadsRouter.get('/employees',adminOnly,route(async (_req,res)=>{
@@ -106,6 +138,7 @@ leadsRouter.post('/',route(async(req,res)=>{
   if(!await assignmentValid(assigned_to)) return fail(res,400,'Select an active employee.');
   const {data,error}=await db().from('crm_leads').insert({...body,assigned_to,created_by:staff.id,updated_by:staff.id}).select().single();
   if(error) return dbError(res,error); ok(res,data,201);
+  void notifyEmployeeUpdate(staff, 'New lead created');
 }));
 leadsRouter.post('/import',adminOnly,route(async(req,res)=>{
   const rows=z.array(createSchema).min(1).max(500).parse(req.body);
@@ -126,6 +159,7 @@ leadsRouter.patch('/:id',route(async(req,res)=>{
   const {data,error}=await q.select().maybeSingle();
   if(error) return dbError(res,error); if(!data) return fail(res,409,'Lead changed or is no longer available. Refresh and try again.');
   ok(res,data);
+  void notifyEmployeeUpdate(staff, changes.status ? 'Lead status: ' + changes.status : 'Lead details updated');
 }));
 leadsRouter.get('/:id/activity',route(async(req,res)=>{
   const id=uuid.parse(req.params.id),staff=req.staff!;
@@ -145,4 +179,5 @@ leadsRouter.post('/:id/responses',route(async(req,res)=>{
     return dbError(res,error);
   }
   ok(res,data,201);
+  void notifyEmployeeUpdate(staff, 'Client response recorded');
 }));
