@@ -58,6 +58,30 @@ const route = (fn:(req:StaffRequest,res:Response)=>Promise<void>) => (req:StaffR
     console.error('[CRM]',e); return fail(res,500,'CRM operation failed.');
   });
 };
+
+// Best-effort internal notifications; never undo a saved CRM change on mail failure.
+let crmMailDay = '';
+let crmMailAttempts = 0;
+async function notifyLead(staff: NonNullable<StaffRequest['staff']>, id: string, action: string, details: string) {
+  if (staff.role !== 'employee') return;
+  try {
+    const day = new Date().toLocaleDateString('en-CA', {timeZone:'America/Los_Angeles'});
+    if (day !== crmMailDay) { crmMailDay = day; crmMailAttempts = 0; }
+    if (crmMailAttempts >= 20) { console.warn('[CRM mail] Daily process limit reached'); return; }
+    const secret = process.env.MAIL_API_SECRET;
+    const url = new URL(process.env.MAIL_API_URL || '');
+    if (!secret || url.origin !== 'https://script.google.com' || !/^\/macros\/s\/[\w-]+\/exec$/.test(url.pathname)) throw new Error('Configuration');
+    crmMailAttempts++;
+    const response = await fetch(url.toString(), {
+      method:'POST', headers:{'Content-Type':'application/json'}, signal:AbortSignal.timeout(15000),
+      body:JSON.stringify({secret,to:'yourstopstudio@gmail.com',subject:'CRM Alert - '+action,
+        body:'Employee: '+staff.name+'\nLead ID: '+id+'\n'+details+'\n\nCRM: https://yourstopstudio.netlify.app/admin/leads'})
+    });
+    const result = await response.json() as {success?:boolean};
+    console.info('[CRM mail]', {accepted:response.ok && result.success === true});
+  } catch { console.warn('[CRM mail] Notification not confirmed'); }
+}
+
 leadsRouter.use(requireStaff);
 leadsRouter.get('/me',(req:StaffRequest,res)=>ok(res,req.staff));
 leadsRouter.get('/employees',adminOnly,route(async (_req,res)=>{
@@ -126,6 +150,9 @@ leadsRouter.patch('/:id',route(async(req,res)=>{
   const {data,error}=await q.select().maybeSingle();
   if(error) return dbError(res,error); if(!data) return fail(res,409,'Lead changed or is no longer available. Refresh and try again.');
   ok(res,data);
+  if (staff.role==='employee' && ('status' in changes || 'next_followup' in changes)) {
+    void notifyLead(staff,id,'Lead updated', 'Client: '+data.business_name+'\nStatus: '+data.status+'\nNext follow-up: '+(data.next_followup || 'Not set'));
+  }
 }));
 leadsRouter.get('/:id/activity',route(async(req,res)=>{
   const id=uuid.parse(req.params.id),staff=req.staff!;
@@ -145,6 +172,7 @@ leadsRouter.post('/:id/responses',route(async(req,res)=>{
     return dbError(res,error);
   }
   ok(res,data,201);
+  void notifyLead(staff,id,'Client response recorded','Channel: '+body.channel+'\nRemarks: '+body.message);
 }));
 
 // Recoverable deletion; authorization and assignment checked in the update itself.
