@@ -7,7 +7,10 @@ import { adminRouter } from './routes/admin.routes';
 import { leadsRouter } from './routes/leads.routes';
 import { staffRouter } from './routes/staff.routes';
 
+import { supabaseAdmin } from './services/supabase';
+
 const app = express();
+app.disable('x-powered-by');
 const port = Number(env.PORT) || 5000;
 
 const allowedOrigins = [
@@ -39,6 +42,24 @@ app.get('/api/health', (_req, res) => {
     database: isSupabaseConfigured() ? 'Supabase' : 'Local In-Memory Fallback',
     timestamp: new Date().toISOString(),
   });
+});
+
+app.get('/api/ready', async (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!supabaseAdmin) {
+    res.status(503).json({ success: false, status: 'unavailable' });
+    return;
+  }
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 5000);
+  try {
+    const { error } = await supabaseAdmin.from('bookings').select('id').limit(1).abortSignal(controller.signal);
+    res.status(error ? 503 : 200).json({ success: !error, status: error ? 'unavailable' : 'ready' });
+  } catch {
+    res.status(503).json({ success: false, status: 'unavailable' });
+  } finally {
+    clearTimeout(timer);
+  }
 });
 
 app.use('/api/bookings', bookingRouter);
