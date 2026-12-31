@@ -50,6 +50,8 @@ const statusColors: Record<string, string> = {
   Cancelled: 'bg-red-500/10 text-red-400 border-red-500/30',
 };
 
+const API_BASE_URL = (process.env.NEXT_PUBLIC_API_URL || 'https://yourstop-studio.onrender.com').replace(/\/+$/, '');
+
 const allStatuses = [
   'New',
   'Contacted',
@@ -157,8 +159,30 @@ export default function AdminDashboardPage() {
           return;
         }
 
+        const roleResponse = await fetch(`${API_BASE_URL}/api/leads/me`, {
+          method: 'GET',
+          headers: {
+            Authorization: `Bearer ${session.access_token}`,
+            Accept: 'application/json',
+          },
+          cache: 'no-store',
+        });
+
+        if (!roleResponse.ok) {
+          if (mounted) router.replace('/admin');
+          return;
+        }
+
+        const roleResult = await roleResponse.json();
+        const role = roleResult?.data?.role;
+
+        if (role !== 'admin') {
+          if (mounted) router.replace(role === 'employee' ? '/admin/leads' : '/admin');
+          return;
+        }
+
         console.log(
-          '[Admin Dashboard] Active admin session:',
+          '[Admin Dashboard] Administrator authorized:',
           session.user.email
         );
 
